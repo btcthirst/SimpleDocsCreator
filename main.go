@@ -3,187 +3,172 @@ package main
 import (
 	"fmt"
 	"log"
+	"strconv"
 
-	"baliance.com/gooxml/color"
-	"baliance.com/gooxml/document"
-	"baliance.com/gooxml/measurement"
-	"baliance.com/gooxml/schema/soo/wml"
+	// Імпорти для docx (gooxml)
+	"github.com/baliance/gooxml/common/color"
+	"github.com/baliance/gooxml/document"
+	"github.com/baliance/gooxml/measurement/twips"
+	"github.com/baliance/gooxml/schema/wml"
+
+	// Імпорт для excelize
 	"github.com/xuri/excelize/v2"
 )
 
-// Person представляє структуру даних персони
+// Person - наша структура даних для персони
+// (залишається без змін)
 type Person struct {
-	ID       int
-	Name     string
-	Email    string
-	Phone    string
-	Position string
-	Salary   float64
+	ID    int
+	Name  string
+	Email string
+	City  string
 }
+
+// --- Глобальна змінна `people` видалена звідси ---
 
 func main() {
-	// Тестові дані персон
-	people := []Person{
-		{1, "Іван Петренко", "ivan.petrenko@example.com", "+380501234567", "Розробник", 45000},
-		{2, "Марія Коваленко", "maria.kovalenko@example.com", "+380502345678", "Менеджер", 50000},
-		{3, "Олександр Шевченко", "oleksandr.shevchenko@example.com", "+380503456789", "Дизайнер", 40000},
-		{4, "Анна Мельник", "anna.melnyk@example.com", "+380504567890", "Аналітик", 48000},
-		{5, "Дмитро Бондаренко", "dmytro.bondarenko@example.com", "+380505678901", "Тестувальник", 38000},
+	// --- Приклад 1: Створення одного звіту з повним набором даних ---
+	log.Println("--- Завдання 1: Створення загального звіту ---")
+
+	// Тепер дані живуть у main
+	allPeople := []Person{
+		{1, "Іван Петренко", "ivan@example.com", "Київ"},
+		{2, "Марія Ковальчук", "maria@example.com", "Львів"},
+		{3, "Степан Бойко", "stepan@example.com", "Одеса"},
+		{4, "Ольга Василенко", "olga@example.com", "Київ"}, // Змінив місто для прикладу
 	}
 
-	// Створення XLSX файлу
-	if err := createXLSX(people, "people_data.xlsx"); err != nil {
-		log.Fatalf("Помилка створення XLSX: %v", err)
+	// Передаємо `allPeople` як аргумент
+	if err := createExcelReport("general_report.xlsx", allPeople); err != nil {
+		log.Fatalf("Помилка створення загального Excel файлу: %v", err)
 	}
-	fmt.Println("✓ XLSX файл успішно створено: people_data.xlsx")
+	log.Println("✅ Загальний Excel звіт створено: general_report.xlsx")
 
-	// Створення DOCX файлу
-	if err := createDOCX(people, "people_data.docx"); err != nil {
-		log.Fatalf("Помилка створення DOCX: %v", err)
+	// Так само передаємо `allPeople` в docx
+	if err := createDocxReport("general_report.docx", allPeople); err != nil {
+		log.Fatalf("Помилка створення загального Word файлу: %v", err)
 	}
-	fmt.Println("✓ DOCX файл успішно створено: people_data.docx")
+	log.Println("✅ Загальний Word звіт створено: general_report.docx")
+
+	// --- Приклад 2: Створення кількох звітів у циклі ---
+	log.Println("\n--- Завдання 2: Створення звітів по філіях (у циклі) ---")
+
+	// Готуємо дані для кількох звітів.
+	// `map` чудово підходить: ключ - назва звіту, значення - дані
+	reportsData := map[string][]Person{
+		"Kiyv_Office": {
+			{1, "Іван Петренко", "ivan@example.com", "Київ"},
+			{4, "Ольга Василенко", "olga@example.com", "Київ"},
+		},
+		"Lviv_Office": {
+			{2, "Марія Ковальчук", "maria@example.com", "Львів"},
+		},
+		"Odesa_Office": {
+			{3, "Степан Бойко", "stepan@example.com", "Одеса"},
+		},
+	}
+
+	// Запускаємо цикл по наших даних
+	for reportName, reportData := range reportsData {
+		log.Printf("... Створення звіту для: %s", reportName)
+
+		// 1. Генеруємо унікальні імена файлів
+		excelFilename := fmt.Sprintf("report_%s.xlsx", reportName)
+		docxFilename := fmt.Sprintf("report_%s.docx", reportName)
+
+		// 2. Викликаємо наші функції з даними для *цієї* ітерації
+		if err := createExcelReport(excelFilename, reportData); err != nil {
+			log.Printf("!! Помилка Excel для %s: %v", reportName, err)
+		} else {
+			log.Printf("   ✅ Створено: %s", excelFilename)
+		}
+
+		if err := createDocxReport(docxFilename, reportData); err != nil {
+			log.Printf("!! Помилка Word для %s: %v", reportName, err)
+		} else {
+			log.Printf("   ✅ Створено: %s", docxFilename)
+		}
+	}
+
+	log.Println("\n--- Всі завдання виконано ---")
 }
 
-// createXLSX створює Excel файл з таблицею персон
-func createXLSX(people []Person, filename string) error {
+// createExcelReport створює XLSX файл з даними
+// (ОНОВЛЕНО: приймає `data []Person`)
+func createExcelReport(filename string, data []Person) error {
 	f := excelize.NewFile()
-	defer f.Close()
-
-	sheet := "Персони"
-	index, err := f.NewSheet(sheet)
+	sheetName := "People Data"
+	index, err := f.NewSheet(sheetName)
 	if err != nil {
-		return fmt.Errorf("помилка створення аркушу: %w", err)
+		return err
 	}
 
-	// Стиль для заголовків
-	headerStyle, err := f.NewStyle(&excelize.Style{
-		Font: &excelize.Font{
-			Bold: true,
-			Size: 12,
-		},
-		Fill: excelize.Fill{
-			Type:    "pattern",
-			Color:   []string{"#4472C4"},
-			Pattern: 1,
-		},
-		Alignment: &excelize.Alignment{
-			Horizontal: "center",
-			Vertical:   "center",
-		},
-	})
-	if err != nil {
-		return fmt.Errorf("помилка створення стилю: %w", err)
-	}
-
-	// Заголовки таблиці
-	headers := []string{"ID", "Ім'я", "Email", "Телефон", "Посада", "Зарплата"}
+	headers := []string{"ID", "Ім'я", "Email", "Місто"}
 	for i, header := range headers {
-		cell := string(rune('A'+i)) + "1"
-		f.SetCellValue(sheet, cell, header)
-		f.SetCellStyle(sheet, cell, cell, headerStyle)
+		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
+		f.SetCellValue(sheetName, cell, header)
 	}
 
-	// Дані персон
-	for i, person := range people {
+	// ВИКОРИСТОВУЄМО `data` (аргумент функції) ЗАМІСТЬ `people` (глобальна змінна)
+	for i, person := range data {
 		row := i + 2
-		f.SetCellValue(sheet, fmt.Sprintf("A%d", row), person.ID)
-		f.SetCellValue(sheet, fmt.Sprintf("B%d", row), person.Name)
-		f.SetCellValue(sheet, fmt.Sprintf("C%d", row), person.Email)
-		f.SetCellValue(sheet, fmt.Sprintf("D%d", row), person.Phone)
-		f.SetCellValue(sheet, fmt.Sprintf("E%d", row), person.Position)
-		f.SetCellValue(sheet, fmt.Sprintf("F%d", row), person.Salary)
+		f.SetCellValue(sheetName, fmt.Sprintf("A%d", row), person.ID)
+		f.SetCellValue(sheetName, fmt.Sprintf("B%d", row), person.Name)
+		f.SetCellValue(sheetName, fmt.Sprintf("C%d", row), person.Email)
+		f.SetCellValue(sheetName, fmt.Sprintf("D%d", row), person.City)
 	}
 
-	// Автоматична ширина колонок
-	f.SetColWidth(sheet, "A", "A", 8)
-	f.SetColWidth(sheet, "B", "B", 25)
-	f.SetColWidth(sheet, "C", "C", 30)
-	f.SetColWidth(sheet, "D", "D", 18)
-	f.SetColWidth(sheet, "E", "E", 20)
-	f.SetColWidth(sheet, "F", "F", 12)
-
-	// Встановлення активного аркушу
 	f.SetActiveSheet(index)
 	f.DeleteSheet("Sheet1")
-
-	// Збереження файлу
-	if err := f.SaveAs(filename); err != nil {
-		return fmt.Errorf("помилка збереження файлу: %w", err)
-	}
-
-	return nil
+	return f.SaveAs(filename)
 }
 
-// createDOCX створює Word документ з таблицею персон
-func createDOCX(people []Person, filename string) error {
+// createDocxReport створює DOCX файл з даними
+// (ОНОВЛЕНО: приймає `data []Person`)
+func createDocxReport(filename string, data []Person) error {
 	doc := document.New()
+	defer doc.Close()
 
-	// Додавання заголовка
-	para := doc.AddParagraph()
-	run := para.AddRun()
-	run.AddText("Список персоналу")
-	run.Properties().SetBold(true)
-	run.Properties().SetSize(16 * measurement.Point)
-
-	// Додавання порожнього рядка
+	titlePara := doc.AddParagraph()
+	titleRun := titlePara.AddRun()
+	// Зробимо заголовок динамічним, на основі імені файлу
+	titleRun.AddText(fmt.Sprintf("Звіт: %s", filename)) // Динамічний заголовок
+	titleRun.Properties().SetBold(true)
+	titleRun.Properties().SetSize(16)
 	doc.AddParagraph()
 
-	// Створення таблиці
-	table := doc.AddTable()
-	table.Properties().SetWidthPercent(100)
+	tbl := doc.AddTable()
+	tbl.Properties().Borders().SetAll(wml.ST_BorderSingle, color.Auto, twips.FromPt(1))
 
-	// Встановлення стилю таблиці - рамки
-	borders := table.Properties().Borders()
-	borders.SetAll(wml.ST_BorderSingle, color.Auto, 1*measurement.Point)
-
-	// Заголовки таблиці
-	headers := []string{"ID", "Ім'я", "Email", "Телефон", "Посада", "Зарплата"}
-	headerRow := table.AddRow()
-
-	for _, header := range headers {
+	// --- 1. Рядок заголовків ---
+	headerRow := tbl.AddRow()
+	headers := []string{"ID", "Ім'я", "Email", "Місто"}
+	for _, headerText := range headers {
 		cell := headerRow.AddCell()
-		cellPara := cell.AddParagraph()
-		cellRun := cellPara.AddRun()
-		cellRun.AddText(header)
-		cellRun.Properties().SetBold(true)
-
-		// Сірий фон для заголовків
-		cell.Properties().SetShading(wml.ST_ShdClear, color.Auto, color.Gray)
+		para := cell.AddParagraph()
+		run := para.AddRun()
+		run.AddText(headerText)
+		run.Properties().SetBold(true)
+		para.Properties().SetAlignment(wml.ST_JcCenter)
 	}
 
-	// Заповнення даних
-	for _, person := range people {
-		row := table.AddRow()
+	// --- 2. Рядки з даними ---
+	// ВИКОРИСТОВУЄМО `data` (аргумент функції) ЗАМІСТЬ `people` (глобальна змінна)
+	for _, person := range data {
+		dataRow := tbl.AddRow()
 
-		// ID
-		cell := row.AddCell()
-		cell.AddParagraph().AddRun().AddText(fmt.Sprintf("%d", person.ID))
+		cellID := dataRow.AddCell()
+		cellID.AddParagraph().AddRun().AddText(strconv.Itoa(person.ID))
 
-		// Ім'я
-		cell = row.AddCell()
-		cell.AddParagraph().AddRun().AddText(person.Name)
+		cellName := dataRow.AddCell()
+		cellName.AddParagraph().AddRun().AddText(person.Name)
 
-		// Email
-		cell = row.AddCell()
-		cell.AddParagraph().AddRun().AddText(person.Email)
+		cellEmail := dataRow.AddCell()
+		cellEmail.AddParagraph().AddRun().AddText(person.Email)
 
-		// Телефон
-		cell = row.AddCell()
-		cell.AddParagraph().AddRun().AddText(person.Phone)
-
-		// Посада
-		cell = row.AddCell()
-		cell.AddParagraph().AddRun().AddText(person.Position)
-
-		// Зарплата
-		cell = row.AddCell()
-		cell.AddParagraph().AddRun().AddText(fmt.Sprintf("%.2f грн", person.Salary))
+		cellCity := dataRow.AddCell()
+		cellCity.AddParagraph().AddRun().AddText(person.City)
 	}
 
-	// Збереження файлу
-	if err := doc.SaveToFile(filename); err != nil {
-		return fmt.Errorf("помилка збереження файлу: %w", err)
-	}
-
-	return nil
+	return doc.SaveToFile(filename)
 }
